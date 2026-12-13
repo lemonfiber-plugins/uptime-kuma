@@ -1,4 +1,4 @@
-# AGENTS.md — plugin-uptime-kuma
+# AGENTS.md — lemonfiber-plugins/uptime-kuma
 
 > **Start at the roadmap and board on [lemonfiber.app](https://lemonfiber.app),
 > rendered from the report of where every unreleased version stands. Then the

@@ -42,9 +42,9 @@ Get a copy of this repository, then ask lemonfiber what installing it would do.
 `--dry-run` settles everything a real install settles and writes nothing:
 
 ```sh
-git clone https://github.com/lemonfiber/plugin-uptime-kuma.git
-lemonfiber plugin install ./plugin-uptime-kuma --dry-run
-lemonfiber plugin install ./plugin-uptime-kuma
+git clone https://github.com/lemonfiber-plugins/uptime-kuma.git
+lemonfiber plugin install ./uptime-kuma --dry-run
+lemonfiber plugin install ./uptime-kuma
 ```
 
 Keep the `./`: it marks a directory on this machine rather than the name of a
@@ -52,7 +52,7 @@ plugin in the catalogue.
 
 The [lemonfiber plugin catalogue](https://github.com/lemonfiber/lemonfiber-plugins/blob/main/plugins/uptime-kuma.toml)
 records the revision of this repository that a person reviewed, as `revision`.
-To install exactly that, run `git -C plugin-uptime-kuma checkout <revision>`
+To install exactly that, run `git -C uptime-kuma checkout <revision>`
 before you install.
 
 When you install, lemonfiber:
@@ -124,9 +124,9 @@ Get the newer version of this repository, with `git pull` or by checking out
 the newer revision the catalogue lists, then update from it:
 
 ```sh
-git -C plugin-uptime-kuma pull
-lemonfiber plugin update ./plugin-uptime-kuma --dry-run
-lemonfiber plugin update ./plugin-uptime-kuma
+git -C uptime-kuma pull
+lemonfiber plugin update ./uptime-kuma --dry-run
+lemonfiber plugin update ./uptime-kuma
 ```
 
 The new version is checked and proved the way an install is. Your machine is on
@@ -152,7 +152,7 @@ a directory holding something it did not put there, and it lists what it left.
 
 - **A question:** ask on [Discord](https://discord.nightworks.io).
 - **Something wrong with installing, updating, removing or the doctor checks:**
-  [open an issue on this repository](https://github.com/lemonfiber/plugin-uptime-kuma/issues).
+  [open an issue on this repository](https://github.com/lemonfiber-plugins/uptime-kuma/issues).
   `lemonfiber support` shows what a support bundle would hold, with passwords
   and keys replaced; `lemonfiber support --write` writes it for you to attach.
   It sends nothing anywhere by itself.
