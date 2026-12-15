@@ -17,11 +17,10 @@ description = "Watches the things the stack depends on and tells you which one w
 without_it  = "You find out an indexer, a tracker or the connection itself is down from whatever stopped working because of it"
 upstream    = "https://github.com/louislam/uptime-kuma"
 license     = "MIT"
-forms       = ["full"]
+forms       = ["search", "dl", "hunt", "tv", "movies", "music", "books", "auto", "library", "full", "proxy"]
 
-# One form, and the widest one. What this watches is the whole stack and the
-# things outside it the whole stack needs; an operator running `search` alone has
-# nothing for it to do that a glance would not answer faster.
+# Every form: the bundle offers it in the `watch` profile, which runs beside whichever
+# forms run, and what it watches is whatever slice of the stack is running.
 
 [[service]]
 id     = "uptime-kuma"
