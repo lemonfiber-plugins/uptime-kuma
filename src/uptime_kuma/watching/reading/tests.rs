@@ -1,14 +1,15 @@
 use std::collections::BTreeMap;
 
 use lemonfiber_ports::service::{Beat, Monitor, MonitorKind, MonitorState};
+use lemonfiber_ports::Instant;
 use serde_json::{json, Value};
 
 use super::{instant, monitors, tag_name, tagged};
 
-const NOW: u64 = 1_800_000_000;
+const NOW: Instant = Instant::from_seconds(1_800_000_000);
 
 /// 2026-11-08 12:00:00 UTC.
-const NOON: u64 = 1_794_139_200;
+const NOON: Instant = Instant::from_seconds(1_794_139_200);
 
 fn beat(status: u64, time: &str, important: &Value) -> Value {
     json!({ "status": status, "time": time, "important": important })
@@ -56,7 +57,7 @@ fn a_check_lemonfiber_made_is_read_with_its_tag_its_state_and_since_its_last_cha
             active: true,
             heartbeat: None,
             state: MonitorState::Up,
-            since: NOON - 60,
+            since: NOON.earlier(60),
             last_reading: Some(NOON),
         })
     );
@@ -85,7 +86,7 @@ fn a_monitor_with_no_beat_is_pending_since_it_was_read_and_with_no_change_since_
     );
     assert_eq!(
         unchanged.map(|read| (read.state, read.since)),
-        Some((MonitorState::Pending, NOON - 60))
+        Some((MonitorState::Pending, NOON.earlier(60)))
     );
 }
 
@@ -131,7 +132,7 @@ fn a_heartbeat_reads_its_interval_its_grace_its_last_check_in_and_the_job_its_ta
             Some(Beat {
                 every_s: 60,
                 grace_s: 60,
-                last_check_in: Some(NOON - 60),
+                last_check_in: Some(NOON.earlier(60)),
             })
         ))
     );
@@ -262,9 +263,15 @@ fn a_moment_is_read_only_where_it_is_one() {
     assert_eq!(instant("2026-11-08 12:00:00"), Some(NOON));
     assert_eq!(instant("2026-11-08T12:00:00.999Z"), Some(NOON));
     assert_eq!(instant("2026-11-08 12:00:00+00:00"), Some(NOON));
-    assert_eq!(instant("1970-01-01 00:00:00"), Some(0));
-    assert_eq!(instant("2024-02-29 00:00:00"), Some(1_709_164_800));
-    assert_eq!(instant("2000-03-01 00:00:00"), Some(951_868_800));
+    assert_eq!(instant("1970-01-01 00:00:00"), Some(Instant::EPOCH));
+    assert_eq!(
+        instant("2024-02-29 00:00:00"),
+        Some(Instant::from_seconds(1_709_164_800))
+    );
+    assert_eq!(
+        instant("2000-03-01 00:00:00"),
+        Some(Instant::from_seconds(951_868_800))
+    );
     for wrong in [
         "",
         "2026-11-08",

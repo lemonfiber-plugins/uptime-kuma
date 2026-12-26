@@ -6,13 +6,14 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use async_trait::async_trait;
 use lemonfiber_ports::http::{Method, Request};
 use lemonfiber_ports::service::{
     Covers, Failure, Monitor, Monitoring, Provision, Provisioned, Reach,
 };
+use lemonfiber_ports::Instant;
 use serde_json::{json, Map, Value};
 
 use super::{UptimeKuma, SERVICE};
@@ -76,7 +77,11 @@ impl Monitoring for UptimeKuma {
                 beats.insert(id, list.clone());
             }
         }
-        Ok(reading::monitors(&listed(&socket), &beats, now()))
+        Ok(reading::monitors(
+            &listed(&socket),
+            &beats,
+            Instant::of(SystemTime::now()),
+        ))
     }
 
     async fn provision(&self, provision: &Provision) -> Result<Provisioned, Failure> {
@@ -339,13 +344,6 @@ fn disallowed(why: String) -> Failure {
         service: SERVICE.to_owned(),
         detail: why,
     }
-}
-
-/// Now, in seconds since the Unix epoch.
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }
 
 #[cfg(test)]
