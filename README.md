@@ -111,12 +111,13 @@ of proxy configuration.
   (`sha256:917318f9d7be5257f43ba412c766a473be336eb451d70744f3b482d0c3997c0e`).
   If you have switched off downloading with `LEMONFIBER_REACH_REGISTRY`, nothing
   is downloaded and the image has to be on this machine already.
-- **Nothing else from this plugin.** It names no host outside your stack,
-  captures no password or key, and changes no setting of the services lemonfiber
-  bundles. Its doctor checks ask only your own Uptime Kuma.
+- **Nothing else from this plugin.** It captures no password or key, and changes
+  no setting of the services lemonfiber bundles. Its doctor checks ask only your own Uptime Kuma.
 - **Uptime Kuma itself** reaches whatever you set it to watch, and sends
   notifications through whatever channels you set up in it. It keeps those
-  channels' credentials in its own data, and lemonfiber reads none of them.
+  channels' credentials in its own data, and lemonfiber reads none of them. It
+  also asks `uptime.kuma.pet` which version is newest, as it starts and every two
+  days, unless you turn that off in its own settings.
 
 ## Update
 

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use lemonfiber_ports::service::{Beat, Covers, Monitor, MonitorKind, MonitorState, TAG_PREFIX};
+use lemonfiber_ports::Instant;
 use serde_json::Value;
 
 use super::shaping::PUSH;
@@ -28,7 +29,11 @@ pub fn tag_name() -> &'static str {
 /// `beats`, oldest first, by its id; a group left out. `now` is what a monitor with no
 /// beat is said to stand since.
 #[must_use]
-pub fn monitors(listed: &Value, beats: &BTreeMap<String, Vec<Value>>, now: u64) -> Vec<Monitor> {
+pub fn monitors(
+    listed: &Value,
+    beats: &BTreeMap<String, Vec<Value>>,
+    now: Instant,
+) -> Vec<Monitor> {
     let mut read: Vec<(u64, Monitor)> = listed
         .as_object()
         .into_iter()
@@ -60,7 +65,7 @@ pub fn tagged(monitor: &Value) -> Option<&str> {
 }
 
 /// One monitor, by its `id`, with its `beats`; nothing for a group.
-fn read(monitor: &Value, id: u64, beats: &[Value], now: u64) -> Option<Monitor> {
+fn read(monitor: &Value, id: u64, beats: &[Value], now: Instant) -> Option<Monitor> {
     let text = |field: &str| {
         monitor
             .get(field)
@@ -163,14 +168,14 @@ fn important(beat: &Value) -> bool {
     }
 }
 
-/// When `beat` was taken, in seconds since the Unix epoch.
-fn at(beat: &Value) -> Option<u64> {
+/// When `beat` was taken.
+fn at(beat: &Value) -> Option<Instant> {
     instant(beat.get("time")?.as_str()?)
 }
 
 /// `text`, a UTC moment as Uptime Kuma writes one, `YYYY-MM-DD HH:MM:SS` with any
-/// fraction after it, in seconds since the Unix epoch.
-fn instant(text: &str) -> Option<u64> {
+/// fraction after it, as the instant it names.
+fn instant(text: &str) -> Option<Instant> {
     let (date, time) = text.split_once([' ', 'T'])?;
     let mut date = date.splitn(3, '-').map(str::parse::<i64>);
     let (year, month, day) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
@@ -186,7 +191,7 @@ fn instant(text: &str) -> Option<u64> {
         return None;
     }
     let seconds = days(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second;
-    u64::try_from(seconds).ok()
+    u64::try_from(seconds).ok().map(Instant::from_seconds)
 }
 
 /// The days from the Unix epoch to a date of the proleptic Gregorian calendar.

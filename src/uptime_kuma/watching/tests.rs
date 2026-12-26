@@ -7,6 +7,7 @@ use lemonfiber_ports::http::Http;
 use lemonfiber_ports::service::{
     Failure, MonitorKind, MonitorState, Monitoring as _, Provision, Provisioned, Reach, Statuses,
 };
+use lemonfiber_ports::Instant;
 use serde_json::{json, Value};
 
 use crate::socket::tests::{serving, Script};
@@ -294,7 +295,7 @@ async fn every_monitor_is_read_with_its_beats_and_a_monitor_nobody_signed_in_to_
             "1".to_owned(),
             Some("lemonfiber:service:sonarr".to_owned()),
             MonitorState::Down,
-            1_794_139_200
+            Instant::from_seconds(1_794_139_200)
         )])
     );
     let (theirs, _) = serving(script(vec![
