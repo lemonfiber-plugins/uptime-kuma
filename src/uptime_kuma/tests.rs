@@ -310,3 +310,12 @@ async fn the_account_it_is_claimed_through_is_unsupported_since_lemonfiber_minte
             if detail == "Uptime Kuma is claimed with the administrator lemonfiber minted, which no outside service names"
     ));
 }
+
+#[tokio::test]
+async fn opting_its_account_out_is_unsupported_since_lemonfiber_minted_it() {
+    assert!(matches!(
+        kuma("http://127.0.0.1:9").opt_out().await,
+        Err(Failure::Unsupported { detail, .. })
+            if detail == "Uptime Kuma is claimed with the administrator lemonfiber minted, which no outside service names"
+    ));
+}

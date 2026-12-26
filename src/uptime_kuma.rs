@@ -10,7 +10,7 @@ use lemonfiber_adapter_kit::credential::Holding;
 use lemonfiber_adapter_kit::endpoint::Endpoint;
 use lemonfiber_ports::http::{Http, Method, Request};
 use lemonfiber_ports::random::Random;
-use lemonfiber_ports::service::{Claim, Failure, Owner, Ownership};
+use lemonfiber_ports::service::{Claim, Failure, Owner, Ownership, Unheld};
 use serde_json::{json, Value};
 
 use crate::socket::{Closed, Socket};
@@ -317,6 +317,13 @@ impl Ownership for UptimeKuma {
     }
 
     async fn claimed_by(&self) -> Result<Option<String>, Failure> {
+        Err(Failure::Unsupported {
+            service: SERVICE.to_owned(),
+            detail: CLAIMED_WITH_OWN_SECRET.to_owned(),
+        })
+    }
+
+    async fn opt_out(&self) -> Result<Vec<Unheld>, Failure> {
         Err(Failure::Unsupported {
             service: SERVICE.to_owned(),
             detail: CLAIMED_WITH_OWN_SECRET.to_owned(),
