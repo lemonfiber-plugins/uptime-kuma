@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use async_trait::async_trait;
 use lemonfiber_ports::http::{Method, Request};
 use lemonfiber_ports::service::{
-    Covers, Failure, Monitor, Monitoring, Provision, Provisioned, Reach,
+    Covers, Failure, Monitor, Monitoring, Provision, Provisioned, Reach, ToldMonitor,
 };
 use lemonfiber_ports::Instant;
 use serde_json::{json, Map, Value};
@@ -19,6 +19,7 @@ use serde_json::{json, Map, Value};
 use super::{UptimeKuma, SERVICE};
 use crate::socket::Socket;
 
+mod at_once;
 pub mod reading;
 pub mod shaping;
 
@@ -86,22 +87,11 @@ impl Monitoring for UptimeKuma {
 
     async fn provision(&self, provision: &Provision) -> Result<Provisioned, Failure> {
         let shaped = shaping::shaped(provision).map_err(disallowed)?;
+        let _changing = self.changing.lock().await;
         let mut socket = self.signed_in().await.map_err(super::Unsigned::failure)?;
-        let holding = holding(&listed(&socket), &provision.tag);
-        let id = match holding.split_first() {
-            Some((kept, more)) => {
-                let id = self.edited(&mut socket, kept, shaped).await?;
-                for extra in more {
-                    self.deleted(&mut socket, extra).await?;
-                }
-                id
-            }
-            None => self.made(&mut socket, &provision.tag, shaped).await?,
-        };
-        Ok(Provisioned {
-            id: id.to_string(),
-            instead: None,
-        })
+        let listed = listed(&socket);
+        self.held(&mut socket, &listed, &provision.tag, shaped)
+            .await
     }
 
     async fn check_in(&self, tag: &str) -> Result<(), Failure> {
@@ -145,17 +135,58 @@ impl Monitoring for UptimeKuma {
 
     async fn retire(&self, tag: &str) -> Result<(), Failure> {
         ours(tag)?;
+        let _changing = self.changing.lock().await;
         let mut socket = self.signed_in().await.map_err(super::Unsigned::failure)?;
-        for monitor in holding(&listed(&socket), tag) {
-            self.deleted(&mut socket, &monitor).await?;
-        }
-        Ok(())
+        let listed = listed(&socket);
+        self.gone(&mut socket, &listed, tag).await
+    }
+
+    async fn provision_all(
+        &self,
+        provisions: &[Provision],
+        retire: &[String],
+    ) -> Result<Vec<ToldMonitor>, Failure> {
+        self.told_all(provisions, retire).await
     }
 }
 
 impl UptimeKuma {
-    /// The monitor `kept` with `shaped` set on it, its push token kept where it holds one;
-    /// its id.
+    /// The monitor of those `listed` that holds `tag` with `shaped` set on it, made where
+    /// none does, and any other holding it removed.
+    async fn held(
+        &self,
+        socket: &mut Socket,
+        listed: &Value,
+        tag: &str,
+        shaped: Map<String, Value>,
+    ) -> Result<Provisioned, Failure> {
+        let holding = holding(listed, tag);
+        let id = match holding.split_first() {
+            Some((kept, more)) => {
+                let id = self.edited(socket, kept, shaped).await?;
+                for extra in more {
+                    self.deleted(socket, extra).await?;
+                }
+                id
+            }
+            None => self.made(socket, tag, shaped).await?,
+        };
+        Ok(Provisioned {
+            id: id.to_string(),
+            instead: None,
+        })
+    }
+
+    /// Every monitor of those `listed` that holds `tag` removed.
+    async fn gone(&self, socket: &mut Socket, listed: &Value, tag: &str) -> Result<(), Failure> {
+        for monitor in holding(listed, tag) {
+            self.deleted(socket, &monitor).await?;
+        }
+        Ok(())
+    }
+
+    /// The monitor `kept` with `shaped` set on it, its push token kept where it holds one,
+    /// and left alone where it holds all of that already; its id.
     async fn edited(
         &self,
         socket: &mut Socket,
@@ -170,6 +201,10 @@ impl UptimeKuma {
             .map(str::to_owned);
         monitor.extend(shaped);
         self.pushed(&mut monitor, token)?;
+        let same = kept.as_object() == Some(&monitor);
+        if let Some(id) = kept.get("id").and_then(Value::as_u64).filter(|_| same) {
+            return Ok(id);
+        }
         let said = self.asked(socket, EDIT, &[Value::Object(monitor)]).await?;
         id_in(&said).ok_or_else(|| {
             self.endpoint
@@ -202,6 +237,7 @@ impl UptimeKuma {
             )
             .await;
         if let Err(failure) = tagged {
+            socket.end_at(tokio::time::Instant::now() + self.patience);
             let _ = self
                 .asked(socket, DELETE, &[Value::from(id), Value::from(false)])
                 .await;

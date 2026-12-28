@@ -13,6 +13,7 @@ use std::time::Duration;
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::Value;
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
@@ -56,6 +57,8 @@ pub struct Socket {
     stream: WebSocketStream<TcpStream>,
     patience: Duration,
     asked: u64,
+    ended: bool,
+    until: Option<Instant>,
     heard: Vec<Vec<Value>>,
 }
 
@@ -87,6 +90,8 @@ impl Socket {
             stream,
             patience,
             asked: 0,
+            ended: false,
+            until: None,
             heard: Vec::new(),
         };
         let opened = socket.next_text().await?;
@@ -118,6 +123,30 @@ impl Socket {
     /// [`Closed::Unanswered`] where no acknowledgement came in time, or the connection
     /// ended first.
     pub async fn ask(&mut self, event: &str, arguments: &[Value]) -> Result<Value, Closed> {
+        let answered = self.answered(event, arguments).await;
+        self.ended |= answered.is_err();
+        answered
+    }
+
+    /// Wait for no answer past `until`, whatever is asked from here on.
+    pub fn end_at(&mut self, until: Instant) {
+        self.until = Some(until);
+    }
+
+    /// When this wait ends: once `patience` has passed, or sooner where the connection
+    /// ends sooner.
+    fn waited_until(&self) -> Instant {
+        let patient = Instant::now() + self.patience;
+        self.until.map_or(patient, |until| until.min(patient))
+    }
+
+    /// Whether an event went unanswered, after which nothing more is worth asking here.
+    #[must_use]
+    pub fn ended(&self) -> bool {
+        self.ended
+    }
+
+    async fn answered(&mut self, event: &str, arguments: &[Value]) -> Result<Value, Closed> {
         self.asked += 1;
         let id = self.asked;
         let mut packet = vec![Value::from(event)];
@@ -157,7 +186,7 @@ impl Socket {
     }
 
     async fn send(&mut self, text: String) -> Result<(), Closed> {
-        tokio::time::timeout(self.patience, self.stream.send(Message::text(text)))
+        tokio::time::timeout_at(self.waited_until(), self.stream.send(Message::text(text)))
             .await
             .map_err(|_| Closed::Unanswered)?
             .map_err(|_| Closed::Unanswered)
@@ -166,7 +195,7 @@ impl Socket {
     /// The next text packet, a ping answered on the way.
     async fn next_text(&mut self) -> Result<String, Closed> {
         loop {
-            let message = tokio::time::timeout(self.patience, self.stream.next())
+            let message = tokio::time::timeout_at(self.waited_until(), self.stream.next())
                 .await
                 .map_err(|_| Closed::Unanswered)?
                 .ok_or(Closed::Unanswered)?
