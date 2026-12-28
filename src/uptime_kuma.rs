@@ -110,7 +110,7 @@ pub struct UptimeKuma {
     patience: Duration,
     random: Arc<dyn Random>,
     token: Mutex<Option<String>>,
-    changing: tokio::sync::Mutex<()>,
+    changing: tokio::sync::Mutex<watching::Unconfirmed>,
 }
 
 impl UptimeKuma {
@@ -136,7 +136,7 @@ impl UptimeKuma {
             patience,
             random,
             token: Mutex::new(None),
-            changing: tokio::sync::Mutex::new(()),
+            changing: tokio::sync::Mutex::default(),
         }
     }
 

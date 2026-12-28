@@ -8,16 +8,13 @@ use lemonfiber_ports::service::{Failure, Provision, Settling, ToldMonitor};
 use serde_json::Value;
 use tokio::time::Instant;
 
-use super::{disallowed, listed, ours, shaping};
+use super::{disallowed, listed, ours, shaping, Unconfirmed};
 use crate::socket::Socket;
 use crate::uptime_kuma::{Unsigned, UptimeKuma, PATIENCE};
 
 /// How long Uptime Kuma is asked for before what is left is answered unread: what the call
-/// is waited for, less removing a monitor that could not be tagged as the time ran out and
-/// carrying the answer.
-const ASKED_WITHIN: Duration = PROVISION_ALL_DEADLINE
-    .saturating_sub(PATIENCE)
-    .saturating_sub(Duration::from_secs(5));
+/// is waited for, less carrying the answer.
+const ASKED_WITHIN: Duration = PROVISION_ALL_DEADLINE.saturating_sub(Duration::from_secs(10));
 
 const _: () = assert!(ASKED_WITHIN.as_secs() > PATIENCE.as_secs());
 
@@ -39,10 +36,10 @@ impl UptimeKuma {
     ) -> Result<Vec<ToldMonitor>, Failure> {
         let asked = named_once(provisions, retire)?;
         let until = Instant::now() + ASKED_WITHIN;
-        let (_changing, mut socket) = tokio::time::timeout_at(until, async {
-            let changing = self.changing.lock().await;
+        let (mut unconfirmed, mut socket) = tokio::time::timeout_at(until, async {
+            let unconfirmed = self.changing.lock().await;
             let socket = self.signed_in().await.map_err(Unsigned::failure)?;
-            Ok::<_, Failure>((changing, socket))
+            Ok::<_, Failure>((unconfirmed, socket))
         })
         .await
         .map_err(|_| self.unanswered())??;
@@ -55,7 +52,10 @@ impl UptimeKuma {
                     why: NOT_REACHED.to_owned(),
                 }
             } else {
-                match self.settled(&mut socket, &listed, tag, &asked).await {
+                match self
+                    .settled(&mut socket, (&listed, &mut unconfirmed), tag, &asked)
+                    .await
+                {
                     Ok(settled) => settled,
                     Err(failure) if socket.ended() => Settling::Unread {
                         why: worded(failure),
@@ -77,14 +77,17 @@ impl UptimeKuma {
     async fn settled(
         &self,
         socket: &mut Socket,
-        listed: &Value,
+        (listed, unconfirmed): (&Value, &mut Unconfirmed),
         tag: &str,
         asked: &Asked<'_>,
     ) -> Result<Settling, Failure> {
         Ok(match asked {
             Asked::Held(provision) => {
                 let shaped = shaping::shaped(provision).map_err(disallowed)?;
-                Settling::Held(self.held(socket, listed, tag, shaped).await?)
+                Settling::Held(
+                    self.held(socket, (listed, unconfirmed), tag, shaped)
+                        .await?,
+                )
             }
             Asked::Gone => {
                 ours(tag)?;

@@ -36,7 +36,7 @@ pub(super) fn kuma(base: &str, http: Arc<dyn Http>) -> UptimeKuma {
 }
 
 /// A sign-in answered with `listed` and each monitor's `beats` emitted before it.
-fn signed_in(listed: &Value, beats: &[(Value, Value)]) -> String {
+pub(super) fn signed_in(listed: &Value, beats: &[(Value, Value)]) -> String {
     let mut packets = vec![format!(r#"42["monitorList",{listed}]"#)];
     packets.extend(
         beats
@@ -535,6 +535,27 @@ async fn a_monitor_that_could_not_be_tagged_is_removed_again() {
         "Uptime Kuma refused addMonitorTag: SQLITE_BUSY"
     );
     assert_eq!(asked_with(&packets, "deleteMonitor"), [json!([8, false])]);
+}
+
+#[tokio::test]
+async fn a_monitor_uptime_kuma_went_silent_over_is_not_removed() {
+    let (base, packets) = serving(answered(
+        &json!({}),
+        vec![
+            (
+                "getTags",
+                r#"43{id}[{"ok":true,"tags":[{"id":2,"name":"lemonfiber"}]}]"#,
+            ),
+            ("add", r#"43{id}[{"ok":true,"monitorID":8}]"#),
+            ("deleteMonitor", r#"43{id}[{"ok":true}]"#),
+        ],
+    ))
+    .await;
+    assert!(
+        detail(kuma(&base, Fake::silent()).provision(&heartbeat()).await)
+            .contains("did not answer over its Socket.IO connection")
+    );
+    assert!(asked_with(&packets, "deleteMonitor").is_empty());
 }
 
 #[tokio::test]

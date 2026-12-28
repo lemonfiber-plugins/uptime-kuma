@@ -19,9 +19,12 @@ use serde_json::{json, Map, Value};
 use super::{UptimeKuma, SERVICE};
 use crate::socket::Socket;
 
+pub use self::unconfirmed::Unconfirmed;
+
 mod at_once;
 pub mod reading;
 pub mod shaping;
+mod unconfirmed;
 
 const MONITOR_LIST: &str = "monitorList";
 
@@ -87,11 +90,11 @@ impl Monitoring for UptimeKuma {
 
     async fn provision(&self, provision: &Provision) -> Result<Provisioned, Failure> {
         let shaped = shaping::shaped(provision).map_err(disallowed)?;
-        let _changing = self.changing.lock().await;
+        let mut unconfirmed = self.changing.lock().await;
         let mut socket = self.signed_in().await.map_err(super::Unsigned::failure)?;
         let listed = listed(&socket);
-        self.held(&mut socket, &listed, &provision.tag, shaped)
-            .await
+        let among = (&listed, &mut *unconfirmed);
+        self.held(&mut socket, among, &provision.tag, shaped).await
     }
 
     async fn check_in(&self, tag: &str) -> Result<(), Failure> {
@@ -152,24 +155,33 @@ impl Monitoring for UptimeKuma {
 
 impl UptimeKuma {
     /// The monitor of those `listed` that holds `tag` with `shaped` set on it, made where
-    /// none does, and any other holding it removed.
+    /// none does, and any other holding it removed. One Uptime Kuma made without saying so
+    /// is tagged and holds it too.
     async fn held(
         &self,
         socket: &mut Socket,
-        listed: &Value,
+        (listed, unconfirmed): (&Value, &mut Unconfirmed),
         tag: &str,
         shaped: Map<String, Value>,
     ) -> Result<Provisioned, Failure> {
-        let holding = holding(listed, tag);
-        let id = match holding.split_first() {
-            Some((kept, more)) => {
-                let id = self.edited(socket, kept, shaped).await?;
-                for extra in more {
-                    self.deleted(socket, extra).await?;
-                }
-                id
+        let mut holding = holding(listed, tag);
+        if let Some((id, ours)) = unconfirmed.among(listed, tag) {
+            let tag_id = self.tag_id(socket).await?;
+            self.tagged(socket, tag_id, id, tag).await?;
+            unconfirmed.settled(tag);
+            holding.push(ours);
+        }
+        let id = if let Some((kept, more)) = holding.split_first() {
+            let id = self.edited(socket, kept, shaped).await?;
+            for extra in more {
+                self.deleted(socket, extra).await?;
             }
-            None => self.made(socket, tag, shaped).await?,
+            id
+        } else {
+            unconfirmed.making(tag, listed, &shaped);
+            let id = self.made(socket, tag, shaped).await?;
+            unconfirmed.settled(tag);
+            id
         };
         Ok(Provisioned {
             id: id.to_string(),
@@ -212,8 +224,9 @@ impl UptimeKuma {
         })
     }
 
-    /// A monitor made with `shaped` set on it, named and tagged `tag`; its id. One that
-    /// could not be tagged is removed again, so no monitor is left that nothing pairs.
+    /// A monitor made with `shaped` set on it, named and tagged `tag`; its id. One whose
+    /// tag is refused is removed again, so no monitor is left that nothing pairs; one
+    /// Uptime Kuma went silent over is left for the next call to find.
     async fn made(
         &self,
         socket: &mut Socket,
@@ -229,21 +242,29 @@ impl UptimeKuma {
             self.endpoint
                 .refused("Uptime Kuma did not say which monitor it made")
         })?;
-        let tagged = self
-            .asked(
-                socket,
-                ADD_MONITOR_TAG,
-                &[Value::from(tag_id), Value::from(id), Value::from(tag)],
-            )
-            .await;
-        if let Err(failure) = tagged {
-            socket.end_at(tokio::time::Instant::now() + self.patience);
-            let _ = self
-                .asked(socket, DELETE, &[Value::from(id), Value::from(false)])
-                .await;
+        if let Err(failure) = self.tagged(socket, tag_id, id, tag).await {
+            if !socket.ended() {
+                let _ = self
+                    .asked(socket, DELETE, &[Value::from(id), Value::from(false)])
+                    .await;
+            }
             return Err(failure);
         }
         Ok(id)
+    }
+
+    /// The monitor `id` tagged `tag`, under the Uptime Kuma tag `tag_id`.
+    async fn tagged(
+        &self,
+        socket: &mut Socket,
+        tag_id: u64,
+        id: u64,
+        tag: &str,
+    ) -> Result<(), Failure> {
+        let tagging = [Value::from(tag_id), Value::from(id), Value::from(tag)];
+        self.asked(socket, ADD_MONITOR_TAG, &tagging)
+            .await
+            .map(drop)
     }
 
     /// The monitor `monitor` removed.
