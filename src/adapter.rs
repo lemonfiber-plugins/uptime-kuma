@@ -14,6 +14,9 @@ pub const ADDRESS: &str = "http://uptime-kuma:3001";
 /// The upstream this adapter fronts, as its project names itself.
 pub const UPSTREAM: &str = "Uptime Kuma";
 
+/// The minor of `status.watch` this adapter answers, which `provision_all` came with.
+const STATUS_WATCH_MINOR: u32 = 2;
+
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
 /// What this adapter says it is: the contracts it speaks and the release it supports.
@@ -22,7 +25,10 @@ pub fn about() -> About {
     About {
         speaks: vec![
             lemonfiber_contract::spoken(owner::claim::CAPABILITY, owner::claim::MAJOR),
-            lemonfiber_contract::spoken(status::watch::CAPABILITY, status::watch::MAJOR),
+            format!(
+                "{}.{STATUS_WATCH_MINOR}",
+                lemonfiber_contract::spoken(status::watch::CAPABILITY, status::watch::MAJOR)
+            ),
         ],
         upstream: UPSTREAM.to_owned(),
         releases: vec![Release {

@@ -24,7 +24,7 @@ const SET_UP: (&str, &str) = ("needSetup", r"43{id}[false]");
 
 const WAITING: (&str, &str) = ("needSetup", r"43{id}[true]");
 
-fn kuma(base: &str, http: Arc<dyn Http>) -> UptimeKuma {
+pub(super) fn kuma(base: &str, http: Arc<dyn Http>) -> UptimeKuma {
     UptimeKuma::new(
         http,
         base,
@@ -36,7 +36,7 @@ fn kuma(base: &str, http: Arc<dyn Http>) -> UptimeKuma {
 }
 
 /// A sign-in answered with `listed` and each monitor's `beats` emitted before it.
-fn signed_in(listed: &Value, beats: &[(Value, Value)]) -> String {
+pub(super) fn signed_in(listed: &Value, beats: &[(Value, Value)]) -> String {
     let mut packets = vec![format!(r#"42["monitorList",{listed}]"#)];
     packets.extend(
         beats
@@ -47,14 +47,14 @@ fn signed_in(listed: &Value, beats: &[(Value, Value)]) -> String {
     packets.join("\n")
 }
 
-fn script(answers: Vec<(&'static str, String)>) -> Script {
+pub(super) fn script(answers: Vec<(&'static str, String)>) -> Script {
     Script {
         answers,
         ..Script::default()
     }
 }
 
-fn answered(listed: &Value, more: Vec<(&'static str, &str)>) -> Script {
+pub(super) fn answered(listed: &Value, more: Vec<(&'static str, &str)>) -> Script {
     let mut answers = vec![
         (SET_UP.0, SET_UP.1.to_owned()),
         ("login", signed_in(listed, &[])),
@@ -73,7 +73,7 @@ fn heard(packets: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn asked_with(packets: &Arc<Mutex<Vec<String>>>, event: &str) -> Vec<Value> {
+pub(super) fn asked_with(packets: &Arc<Mutex<Vec<String>>>, event: &str) -> Vec<Value> {
     heard(packets)
         .iter()
         .filter_map(|packet| {
@@ -86,7 +86,7 @@ fn asked_with(packets: &Arc<Mutex<Vec<String>>>, event: &str) -> Vec<Value> {
         .collect()
 }
 
-fn ours(id: u64, tag: &str, kind: &str) -> Value {
+pub(super) fn ours(id: u64, tag: &str, kind: &str) -> Value {
     json!({
         "id": id, "name": format!("watch {id}"), "type": kind, "active": true,
         "pushToken": "kept-token", "interval": 60, "retryInterval": 60,
@@ -94,7 +94,7 @@ fn ours(id: u64, tag: &str, kind: &str) -> Value {
     })
 }
 
-fn heartbeat() -> Provision {
+pub(super) fn heartbeat() -> Provision {
     Provision {
         tag: TAG.to_owned(),
         kind: MonitorKind::Heartbeat,
@@ -202,7 +202,7 @@ async fn it_is_reachable_where_the_minted_administrator_signs_in_and_says_why_no
 }
 
 /// Which sign-in each connection `packets` heard made.
-fn sign_ins(packets: &Arc<Mutex<Vec<String>>>) -> Vec<&'static str> {
+pub(super) fn sign_ins(packets: &Arc<Mutex<Vec<String>>>) -> Vec<&'static str> {
     heard(packets)
         .iter()
         .filter_map(|packet| {
@@ -535,6 +535,27 @@ async fn a_monitor_that_could_not_be_tagged_is_removed_again() {
         "Uptime Kuma refused addMonitorTag: SQLITE_BUSY"
     );
     assert_eq!(asked_with(&packets, "deleteMonitor"), [json!([8, false])]);
+}
+
+#[tokio::test]
+async fn a_monitor_uptime_kuma_went_silent_over_is_not_removed() {
+    let (base, packets) = serving(answered(
+        &json!({}),
+        vec![
+            (
+                "getTags",
+                r#"43{id}[{"ok":true,"tags":[{"id":2,"name":"lemonfiber"}]}]"#,
+            ),
+            ("add", r#"43{id}[{"ok":true,"monitorID":8}]"#),
+            ("deleteMonitor", r#"43{id}[{"ok":true}]"#),
+        ],
+    ))
+    .await;
+    assert!(
+        detail(kuma(&base, Fake::silent()).provision(&heartbeat()).await)
+            .contains("did not answer over its Socket.IO connection")
+    );
+    assert!(asked_with(&packets, "deleteMonitor").is_empty());
 }
 
 #[tokio::test]

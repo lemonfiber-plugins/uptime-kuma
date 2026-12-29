@@ -119,6 +119,21 @@ async fn it_joins_the_namespace_once_uptime_kuma_listens_answering_a_ping_on_the
 }
 
 #[tokio::test]
+async fn no_answer_is_waited_for_past_the_end_of_the_connection() {
+    let (base, _) = serving(Script::default()).await;
+    let Ok(mut socket) = Socket::open(&base, Duration::from_secs(60)).await else {
+        unreachable!("the fake answers");
+    };
+    assert!(!socket.ended());
+    socket.end_at(tokio::time::Instant::now() + Duration::from_millis(50));
+
+    let asked = tokio::time::timeout(Duration::from_secs(5), socket.ask("never", &[])).await;
+
+    assert!(matches!(asked, Ok(Err(Closed::Unanswered))));
+    assert!(socket.ended());
+}
+
+#[tokio::test]
 async fn a_packet_before_the_namespace_is_joined_is_passed_over() {
     let (base, _) = serving(Script {
         joined: vec![
