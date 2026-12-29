@@ -5,6 +5,7 @@ use lemonfiber_ports::service::{
 use serde_json::{json, Value};
 
 use super::super::tests::{answered, asked_with, heartbeat, kuma, ours, sign_ins};
+use super::worded;
 use crate::socket::tests::{serving, Script};
 use crate::uptime_kuma::UptimeKuma;
 
@@ -204,4 +205,28 @@ async fn an_uptime_kuma_nobody_signs_in_to_is_the_failure_of_the_whole_call() {
             .await,
         Err(Failure::Unavailable { .. })
     ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_waiting_for_another_to_end_is_refused_before_the_core_stops_waiting() {
+    let (base, packets) = serving(Script::default()).await;
+    let kuma = kuma(&base, Fake::silent());
+    let _changing = kuma.changing.lock().await;
+    let began = tokio::time::Instant::now();
+
+    let came = kuma.provision_all(&[beat(GUARD)], &[]).await;
+
+    assert!(matches!(came, Err(Failure::Refused { detail, .. })
+        if detail == "Uptime Kuma did not answer over its Socket.IO connection as it does"));
+    assert!(began.elapsed() < lemonfiber_contract::capabilities::status::PROVISION_ALL_DEADLINE);
+    assert!(packets.lock().is_ok_and(|heard| heard.is_empty()));
+}
+
+#[test]
+fn a_failure_that_carries_no_detail_is_said_whole() {
+    let why = Failure::Unavailable {
+        service: "Uptime Kuma".to_owned(),
+    };
+
+    assert_eq!(worded(why), "Uptime Kuma is not answering");
 }
