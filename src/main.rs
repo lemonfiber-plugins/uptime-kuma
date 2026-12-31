@@ -3,10 +3,10 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use lemonfiber_adapter_kit::credential::Upstream;
+use lemonfiber_adapter_kit::credential::UpstreamAccount;
 use lemonfiber_adapter_kit::settings::{asked, Asked, Settings};
 use lemonfiber_adapter_kit::web::Web;
-use lemonfiber_contract::adapter::{about_path, UPSTREAM_PASSWORD, UPSTREAM_USERNAME};
+use lemonfiber_contract::adapter::about_path;
 use uptime_kuma_adapter::uptime_kuma::{UptimeKuma, PATIENCE};
 
 #[tokio::main]
@@ -38,14 +38,7 @@ async fn serve(settings: &Settings) -> Result<(), String> {
     let uptime_kuma = UptimeKuma::new(
         Arc::new(web),
         settings.upstream.clone(),
-        Arc::new(Upstream::in_directory(
-            &settings.configuration,
-            UPSTREAM_USERNAME,
-        )),
-        Arc::new(Upstream::in_directory(
-            &settings.configuration,
-            UPSTREAM_PASSWORD,
-        )),
+        Arc::new(UpstreamAccount::in_directory(&settings.configuration)),
         PATIENCE,
         Arc::new(lemonfiber_random::Os),
     );
