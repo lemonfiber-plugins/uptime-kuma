@@ -1,0 +1,31 @@
+name: probe-real
+on:
+  push:
+    branches: [probe/real]
+concurrency:
+  group: probe-real
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+      - name: Clippy
+        if: "!cancelled()"
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Tests
+        if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast
+      - name: The image
+        id: image
+        if: "!cancelled()"
+        run: docker build -q -t adapter:new .
+      - name: The real service
+        if: "!cancelled() && steps.image.outcome == 'success'"
+        run: python3 .probe/real.py adapter:new uptime-kuma
