@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lemonfiber_adapter_kit::credential::Account;
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_fixtures::ports::Chance;
 use lemonfiber_ports::http::Http;
@@ -28,8 +29,10 @@ pub(super) fn kuma(base: &str, http: Arc<dyn Http>) -> UptimeKuma {
     UptimeKuma::new(
         http,
         base,
-        Arc::new("admin".to_owned()),
-        Arc::new("Ab1-password".to_owned()),
+        Arc::new(Account {
+            username: "admin".to_owned(),
+            password: "Ab1-password".to_owned(),
+        }),
         QUICK,
         Arc::new(Chance::cycling()),
     )
@@ -168,7 +171,7 @@ async fn it_is_reachable_where_the_minted_administrator_signs_in_and_says_why_no
         )
     ])
     .await
-    .contains("would not sign in the administrator lemonfiber minted: Too frequently"));
+    .contains("would not sign in the administrator: Too frequently"));
     assert!(why(vec![SET_UP])
         .await
         .contains("did not answer over its Socket.IO connection"));
@@ -632,8 +635,10 @@ async fn a_heartbeat_is_not_made_without_an_unpredictable_token() {
         let kuma = UptimeKuma::new(
             Fake::silent(),
             base.clone(),
-            Arc::new("admin".to_owned()),
-            Arc::new("Ab1-password".to_owned()),
+            Arc::new(Account {
+                username: "admin".to_owned(),
+                password: "Ab1-password".to_owned(),
+            }),
             QUICK,
             Arc::new(Chance::exactly(drawn)),
         );

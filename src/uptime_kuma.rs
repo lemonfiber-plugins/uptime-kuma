@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use lemonfiber_adapter_kit::credential::Holding;
+use lemonfiber_adapter_kit::credential::AccountHolding;
 use lemonfiber_adapter_kit::endpoint::Endpoint;
 use lemonfiber_ports::http::{Http, Method, Request};
 use lemonfiber_ports::random::Random;
@@ -100,13 +100,12 @@ impl Unsigned {
     }
 }
 
-/// A client for one Uptime Kuma, claimed as the administrator `username` and `password`
-/// supply.
+/// A client for one Uptime Kuma, claimed as the administrator `account`
+/// supplies.
 pub struct UptimeKuma {
     endpoint: Endpoint,
     base: String,
-    username: Arc<dyn Holding>,
-    password: Arc<dyn Holding>,
+    account: Arc<dyn AccountHolding>,
     patience: Duration,
     random: Arc<dyn Random>,
     token: Mutex<Option<String>>,
@@ -115,15 +114,14 @@ pub struct UptimeKuma {
 
 impl UptimeKuma {
     /// The Uptime Kuma reached at `base`, an `http://host:port` address, over `http` and
-    /// its Socket.IO connection, claimed as the administrator `username` and `password`
-    /// supply, waiting at most `patience` for each answer over the socket, and drawing
+    /// its Socket.IO connection, claimed as the administrator `account`
+    /// supplies, waiting at most `patience` for each answer over the socket, and drawing
     /// each heartbeat's push token from `random`.
     #[must_use]
     pub fn new(
         http: Arc<dyn Http>,
         base: impl Into<String>,
-        username: Arc<dyn Holding>,
-        password: Arc<dyn Holding>,
+        account: Arc<dyn AccountHolding>,
         patience: Duration,
         random: Arc<dyn Random>,
     ) -> Self {
@@ -131,8 +129,7 @@ impl UptimeKuma {
         Self {
             endpoint: Endpoint::new(http, base.clone(), SERVICE),
             base,
-            username,
-            password,
+            account,
             patience,
             random,
             token: Mutex::new(None),
@@ -156,12 +153,10 @@ impl UptimeKuma {
     }
 
     fn minted(&self) -> Result<(String, String), Failure> {
-        let held = |holding: &Arc<dyn Holding>| {
-            holding
-                .key()
-                .map_err(|why| self.endpoint.refused(&format!("{NO_ADMIN}: {why}")))
-        };
-        Ok((held(&self.username)?, held(&self.password)?))
+        self.account
+            .account()
+            .map(|account| (account.username, account.password))
+            .map_err(|why| self.endpoint.refused(&format!("{NO_ADMIN}: {why}")))
     }
 
     /// What answered at Uptime Kuma's address did not answer over its socket as it does.
@@ -199,7 +194,7 @@ impl UptimeKuma {
         let said = socket
             .ask(
                 LOGIN,
-                &[json!({ "username": username, "password": password, "token": "" })],
+                &[json!({ "username": &username, "password": &password, "token": "" })],
             )
             .await
             .map_err(|_| self.unanswered())?;
@@ -212,9 +207,12 @@ impl UptimeKuma {
         }
         match said.get("msg").and_then(Value::as_str) {
             None | Some(INCORRECT) => Ok(SignIn::Wrong),
-            Some(reason) => Err(self.endpoint.refused(&format!(
-                "Uptime Kuma would not sign in the administrator lemonfiber minted: {reason}"
-            ))),
+            Some(reason) => {
+                let reason = said_without(reason, &username, &password);
+                Err(self.endpoint.refused(&format!(
+                    "Uptime Kuma would not sign in the administrator: {reason}"
+                )))
+            }
         }
     }
 
@@ -229,7 +227,13 @@ impl UptimeKuma {
         }
         let (username, password) = self.minted()?;
         let said = socket
-            .ask(SETUP, &[Value::from(username), Value::from(password)])
+            .ask(
+                SETUP,
+                &[
+                    Value::from(username.as_str()),
+                    Value::from(password.as_str()),
+                ],
+            )
             .await
             .map_err(|_| self.unanswered())?;
         if said.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -238,6 +242,7 @@ impl UptimeKuma {
                     .get("msg")
                     .and_then(Value::as_str)
                     .unwrap_or("no reason given");
+                let reason = said_without(reason, &username, &password);
                 return Err(self.endpoint.refused(&format!(
                     "Uptime Kuma would not take the administrator lemonfiber minted: {reason}"
                 )));
@@ -299,6 +304,15 @@ impl UptimeKuma {
         if let Ok(mut held) = self.token.lock() {
             *held = token.map(str::to_owned);
         }
+    }
+}
+
+/// `reason`, where it holds no part of the account Uptime Kuma was handed.
+fn said_without<'a>(reason: &'a str, username: &str, password: &str) -> &'a str {
+    if reason.contains(username) || reason.contains(password) {
+        "its answer holds the account, so it is not repeated here"
+    } else {
+        reason
     }
 }
 

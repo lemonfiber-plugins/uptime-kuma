@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
+use lemonfiber_adapter_kit::credential::Account;
 use lemonfiber_contract::adapter::{about_path, ready_path, About};
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_fixtures::ports::Chance;
@@ -19,8 +20,10 @@ fn kuma(fake: &Arc<Fake>, base: &str) -> Arc<UptimeKuma> {
     Arc::new(UptimeKuma::new(
         fake.clone(),
         base,
-        Arc::new(('q'..='x').collect::<String>()),
-        Arc::new(('A'..='P').collect::<String>()),
+        Arc::new(Account {
+            username: ('q'..='x').collect(),
+            password: ('A'..='P').collect(),
+        }),
         Duration::from_millis(300),
         Arc::new(Chance::cycling()),
     ))

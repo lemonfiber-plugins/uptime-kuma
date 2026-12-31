@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lemonfiber_adapter_kit::credential::Account;
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_fixtures::ports::Chance;
 use lemonfiber_ports::service::{Claim, Failure, Owner, Ownership as _};
@@ -27,8 +28,8 @@ const THEIRS: (&str, &str) = (
 
 struct Missing;
 
-impl lemonfiber_adapter_kit::credential::Holding for Missing {
-    fn key(&self) -> Result<String, String> {
+impl lemonfiber_adapter_kit::credential::AccountHolding for Missing {
+    fn account(&self) -> Result<Account, String> {
         Err("upstream.json could not be read: not found".to_owned())
     }
 }
@@ -37,8 +38,10 @@ fn kuma(base: &str) -> UptimeKuma {
     UptimeKuma::new(
         Fake::silent(),
         base,
-        Arc::new(USERNAME.to_owned()),
-        Arc::new(PASSWORD.to_owned()),
+        Arc::new(Account {
+            username: USERNAME.to_owned(),
+            password: PASSWORD.to_owned(),
+        }),
         QUICK,
         Arc::new(Chance::cycling()),
     )
@@ -71,8 +74,10 @@ async fn it_answers_while_uptime_kuma_answers_its_entry_page() {
     let kuma = UptimeKuma::new(
         up.clone(),
         "http://uptime-kuma:3001",
-        Arc::new(USERNAME.to_owned()),
-        Arc::new(PASSWORD.to_owned()),
+        Arc::new(Account {
+            username: USERNAME.to_owned(),
+            password: PASSWORD.to_owned(),
+        }),
         QUICK,
         Arc::new(Chance::cycling()),
     );
@@ -85,8 +90,10 @@ async fn it_answers_while_uptime_kuma_answers_its_entry_page() {
         let kuma = UptimeKuma::new(
             down,
             "http://uptime-kuma:3001",
-            Arc::new(USERNAME.to_owned()),
-            Arc::new(PASSWORD.to_owned()),
+            Arc::new(Account {
+                username: USERNAME.to_owned(),
+                password: PASSWORD.to_owned(),
+            }),
             QUICK,
             Arc::new(Chance::cycling()),
         );
@@ -260,26 +267,17 @@ async fn a_socket_that_ends_mid_claim_is_refused() {
 #[tokio::test]
 async fn without_the_minted_administrator_nothing_is_set_up_or_signed_in() {
     let (base, packets) = serving(script(&[WAITING, SET_UP])).await;
-    for (username, password) in [
-        (
-            Arc::new(Missing) as Arc<dyn lemonfiber_adapter_kit::credential::Holding>,
-            Arc::new(PASSWORD.to_owned()) as Arc<dyn lemonfiber_adapter_kit::credential::Holding>,
-        ),
-        (Arc::new(USERNAME.to_owned()), Arc::new(Missing)),
-    ] {
-        let kuma = UptimeKuma::new(
-            Fake::silent(),
-            base.clone(),
-            username,
-            password,
-            QUICK,
-            Arc::new(Chance::cycling()),
-        );
-        assert!(refused_saying(
-            kuma.claim().await,
-            "this adapter holds no administrator for Uptime Kuma"
-        ));
-    }
+    let kuma = UptimeKuma::new(
+        Fake::silent(),
+        base,
+        Arc::new(Missing),
+        QUICK,
+        Arc::new(Chance::cycling()),
+    );
+    assert!(refused_saying(
+        kuma.claim().await,
+        "this adapter holds no administrator for Uptime Kuma"
+    ));
     assert!(!heard(&packets)
         .iter()
         .any(|packet| packet.contains("setup\"") || packet.contains("login")));
@@ -292,7 +290,6 @@ async fn a_set_up_uptime_kuma_is_not_signed_in_to_without_the_minted_administrat
         Fake::silent(),
         base,
         Arc::new(Missing),
-        Arc::new(PASSWORD.to_owned()),
         QUICK,
         Arc::new(Chance::cycling()),
     );
@@ -318,4 +315,69 @@ async fn opting_its_account_out_is_unsupported_since_lemonfiber_minted_it() {
         Err(Failure::Unsupported { detail, .. })
             if detail == "Uptime Kuma is claimed with the administrator lemonfiber minted, which no outside service names"
     ));
+}
+
+/// Each account as the core hands it over: written into a directory's `upstream.json` and
+/// read back from there. A name with a space and quotes, and an email address, each with a
+/// password holding a space, quotes and letters outside ASCII.
+fn handed_over() -> Vec<(Account, lemonfiber_adapter_kit::credential::UpstreamAccount)> {
+    use lemonfiber_contract::adapter::{UPSTREAM_FILE, UPSTREAM_PASSWORD, UPSTREAM_USERNAME};
+    [r#"Jane "J" Doe"#, "jane.doe@example.org"]
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            let account = Account {
+                username: (*name).to_owned(),
+                password: r#"pä "ss":w/ørd '&=+!"#.to_owned(),
+            };
+            let directory = std::env::temp_dir()
+                .join(format!("uptime-kuma-adapter-{}-{at}", std::process::id()));
+            assert!(std::fs::create_dir_all(&directory).is_ok());
+            let written = serde_json::json!({
+                UPSTREAM_USERNAME: account.username,
+                UPSTREAM_PASSWORD: account.password,
+            });
+            assert!(std::fs::write(directory.join(UPSTREAM_FILE), written.to_string()).is_ok());
+            let held =
+                lemonfiber_adapter_kit::credential::UpstreamAccount::in_directory(&directory);
+            (account, held)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn an_account_is_presented_as_it_is_spelled() {
+    for (account, held) in handed_over() {
+        let (base, packets) = serving(script(&[SET_UP, OURS])).await;
+        let theirs = UptimeKuma::new(
+            Fake::silent(),
+            base,
+            Arc::new(held),
+            QUICK,
+            Arc::new(Chance::cycling()),
+        );
+        assert_eq!(theirs.owner().await.ok(), Some(Owner::Ours));
+        let expected = serde_json::json!({
+            "username": account.username,
+            "password": account.password,
+            "token": "",
+        });
+        assert!(heard(&packets)
+            .iter()
+            .any(|packet| packet.contains(&expected.to_string())));
+    }
+}
+
+#[tokio::test]
+async fn no_refusal_repeats_the_account_uptime_kuma_said_back() {
+    let echo = format!(r#"43{{id}}[{{"ok":false,"msg":"no {USERNAME} with {PASSWORD}"}}]"#);
+    let (signing, _) = serving(script(&[SET_UP, ("login", &echo)])).await;
+    let (claiming, _) = serving(script(&[WAITING, ("setup", &echo)])).await;
+    for said in [
+        format!("{:?}", kuma(&signing).owner().await),
+        format!("{:?}", kuma(&claiming).claim().await),
+    ] {
+        assert!(said.contains("not repeated here"), "{said}");
+        assert!(!said.contains(USERNAME) && !said.contains(PASSWORD));
+    }
 }
