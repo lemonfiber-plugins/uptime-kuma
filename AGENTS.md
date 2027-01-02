@@ -40,6 +40,9 @@ contract.
 - **The adapter signs in with the password once**, and with the token that
   sign-in answered after that. Uptime Kuma takes twenty password sign-ins a
   minute across every client, and a provisioning pass asks once for each monitor.
+- **An account Uptime Kuma refused is not presented to it again** (`ARCH-R1134`):
+  `LIMITS` in `src/uptime_kuma.rs` names what Uptime Kuma bears, and the kit's
+  `Signing` and `Session` answer from memory and open one session for all who ask.
 - **A monitor is lemonfiber's only where it holds the Uptime Kuma tag
   `lemonfiber`** with one of lemonfiber's tags as its value (`ARCH-R390`). Every
   other monitor is the operator's: it is read, and never changed or removed. A

@@ -113,7 +113,7 @@ fn named_once<'a>(
         .map(|provision| (provision.tag.as_str(), Asked::Held(provision)));
     for (tag, what) in held.chain(retire.iter().map(|tag| (tag.as_str(), Asked::Gone))) {
         if asked.insert(tag, what).is_some() {
-            return Err(disallowed(format!("{tag} is named twice")));
+            return Err(disallowed("one tag is named twice"));
         }
     }
     Ok(asked)

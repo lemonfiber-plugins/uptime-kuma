@@ -56,7 +56,7 @@ fn a_port_check_is_its_host_and_its_port_and_a_target_naming_neither_is_refused(
     for target in ["sabnzbd", ":8080", "sabnzbd:port", "sabnzbd:99999"] {
         assert_eq!(
             shaped(&asked(MonitorKind::Port, target)),
-            Err(format!("{target} names no host and port"))
+            Err("the target names no host and port")
         );
     }
 }
@@ -127,11 +127,11 @@ fn a_heartbeat_waits_its_interval_and_grace_and_each_further_miss_one_interval()
 fn a_container_a_word_and_a_tag_not_lemonfiber_s_are_refused() {
     assert_eq!(
         shaped(&asked(MonitorKind::Docker, "lemonfiber-gluetun-1")),
-        Err("Uptime Kuma here is given no Docker host, so it cannot watch a container".to_owned())
+        Err("Uptime Kuma here is given no Docker host, so it cannot watch a container")
     );
     assert_eq!(
         shaped(&asked(MonitorKind::Keyword, "http://sonarr:8989")),
-        Err("a keyword monitor names a word to look for, and a provision names none".to_owned())
+        Err("a keyword monitor names a word to look for, and a provision names none")
     );
     for tag in [
         "mine",
@@ -143,10 +143,7 @@ fn a_container_a_word_and_a_tag_not_lemonfiber_s_are_refused() {
             tag: tag.to_owned(),
             ..asked(MonitorKind::Http, "http://sonarr:8989")
         };
-        assert_eq!(
-            shaped(&foreign),
-            Err(format!("{tag} is not a tag of lemonfiber's"))
-        );
+        assert_eq!(shaped(&foreign), Err("the tag is not one of lemonfiber's"));
     }
 }
 

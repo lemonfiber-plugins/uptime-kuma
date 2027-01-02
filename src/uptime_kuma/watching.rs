@@ -9,6 +9,8 @@ use std::fmt::Write as _;
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use lemonfiber_adapter_kit::guarding::own;
+use lemonfiber_contract::wire::UNREPEATED;
 use lemonfiber_ports::http::{Method, Request};
 use lemonfiber_ports::service::{
     Covers, Failure, Monitor, Monitoring, Provision, Provisioned, Reach, ToldMonitor,
@@ -16,7 +18,7 @@ use lemonfiber_ports::service::{
 use lemonfiber_ports::Instant;
 use serde_json::{json, Map, Value};
 
-use super::{UptimeKuma, SERVICE};
+use super::{reason_in, UptimeKuma, NO_REASON, SERVICE};
 use crate::socket::Socket;
 
 pub use self::unconfirmed::Unconfirmed;
@@ -41,6 +43,21 @@ const GET_TAGS: &str = "getTags";
 const ADD_TAG: &str = "addTag";
 
 const ADD_MONITOR_TAG: &str = "addMonitorTag";
+
+/// What Uptime Kuma says while its database is held by something else.
+const BUSY: &str = "SQLITE_BUSY";
+
+/// What Uptime Kuma says to a check-in for a monitor that is gone or paused.
+const NOT_ACTIVE: &str = "Monitor not found or not active.";
+
+/// The reasons Uptime Kuma gives that are passed on as they are.
+const KNOWN: &[&str] = &[
+    "Interval cannot be less than 20 seconds",
+    "Permission denied.",
+    "You do not own this monitor.",
+    BUSY,
+    NO_REASON,
+];
 
 /// The field holding a push monitor's token.
 const PUSH_TOKEN: &str = "pushToken";
@@ -110,7 +127,7 @@ impl Monitoring for UptimeKuma {
                     .filter(|token| !token.is_empty())
                     .map(str::to_owned)
             })
-            .ok_or_else(|| self.endpoint.refused(&format!("no heartbeat holds {tag}")))?;
+            .ok_or_else(|| self.endpoint.refused_itself("no heartbeat holds the tag"))?;
         let response = self
             .endpoint
             .send(&Request {
@@ -127,13 +144,12 @@ impl Monitoring for UptimeKuma {
         if response.is_success() {
             return Ok(());
         }
-        let said = serde_json::from_str::<Value>(&response.body)
-            .ok()
-            .and_then(|said| said.get("msg").and_then(Value::as_str).map(str::to_owned))
-            .unwrap_or_else(|| format!("it answered {}", response.status));
-        Err(self.endpoint.refused(&format!(
-            "Uptime Kuma did not take the check-in of {tag}: {said}"
-        )))
+        let said = serde_json::from_str::<Value>(&response.body).unwrap_or_default();
+        Err(self.endpoint.refused_for(
+            "Uptime Kuma did not take the check-in",
+            reason_in(&said).unwrap_or(NO_REASON),
+            &[NOT_ACTIVE, BUSY, NO_REASON],
+        ))
     }
 
     async fn retire(&self, tag: &str) -> Result<(), Failure> {
@@ -220,7 +236,7 @@ impl UptimeKuma {
         let said = self.asked(socket, EDIT, &[Value::Object(monitor)]).await?;
         id_in(&said).ok_or_else(|| {
             self.endpoint
-                .refused("Uptime Kuma did not say which monitor it saved")
+                .refused_itself("Uptime Kuma did not say which monitor it saved")
         })
     }
 
@@ -240,7 +256,7 @@ impl UptimeKuma {
         let said = self.asked(socket, ADD, &[Value::Object(monitor)]).await?;
         let id = id_in(&said).ok_or_else(|| {
             self.endpoint
-                .refused("Uptime Kuma did not say which monitor it made")
+                .refused_itself("Uptime Kuma did not say which monitor it made")
         })?;
         if let Err(failure) = self.tagged(socket, tag_id, id, tag).await {
             if !socket.ended() {
@@ -300,7 +316,7 @@ impl UptimeKuma {
             .and_then(Value::as_u64)
             .ok_or_else(|| {
                 self.endpoint
-                    .refused("Uptime Kuma did not say which tag it made")
+                    .refused_itself("Uptime Kuma did not say which tag it made")
             })
     }
 
@@ -329,7 +345,7 @@ impl UptimeKuma {
                 })
                 .ok_or_else(|| {
                     self.endpoint
-                        .refused("no unpredictable bytes could be drawn for a push token")
+                        .refused_itself("no unpredictable bytes could be drawn for a push token")
                 })?,
         };
         monitor.insert(PUSH_TOKEN.to_owned(), Value::from(token));
@@ -340,7 +356,7 @@ impl UptimeKuma {
     async fn asked(
         &self,
         socket: &mut Socket,
-        event: &str,
+        event: &'static str,
         arguments: &[Value],
     ) -> Result<Value, Failure> {
         let said = socket
@@ -350,13 +366,15 @@ impl UptimeKuma {
         if said.get("ok").and_then(Value::as_bool) == Some(true) {
             return Ok(said);
         }
-        let reason = said
-            .get("msg")
-            .and_then(Value::as_str)
-            .unwrap_or("no reason given");
+        let reason = reason_in(&said).unwrap_or(NO_REASON);
+        let known = KNOWN
+            .iter()
+            .find(|known| reason.contains(**known))
+            .copied()
+            .unwrap_or(UNREPEATED);
         Err(self
             .endpoint
-            .refused(&format!("Uptime Kuma refused {event}: {reason}")))
+            .refused_in_parts(&["Uptime Kuma refused ", event, ": ", known]))
     }
 }
 
@@ -391,15 +409,15 @@ fn id_in(said: &Value) -> Option<u64> {
 fn ours(tag: &str) -> Result<(), Failure> {
     match Covers::read(tag) {
         Some(_) => Ok(()),
-        None => Err(disallowed(format!("{tag} is not a tag of lemonfiber's"))),
+        None => Err(disallowed(shaping::NOT_OURS)),
     }
 }
 
 /// A provision or a tag refused for `why`, which asking again is refused for too.
-fn disallowed(why: String) -> Failure {
+fn disallowed(why: &'static str) -> Failure {
     Failure::Disallowed {
         service: SERVICE.to_owned(),
-        detail: why,
+        detail: own(why),
     }
 }
 

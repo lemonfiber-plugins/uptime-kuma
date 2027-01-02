@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lemonfiber_adapter_kit::credential::Account;
+use lemonfiber_contract::wire::UNREPEATED;
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_fixtures::ports::Chance;
 use lemonfiber_ports::http::Http;
@@ -311,8 +312,7 @@ async fn every_monitor_is_read_with_its_beats_and_a_monitor_nobody_signed_in_to_
     .await;
     assert_eq!(
         detail(kuma(&theirs, Fake::silent()).monitors().await),
-        "the administrator lemonfiber minted does not sign in to Uptime Kuma, so its monitors \
-         cannot be configured"
+        "the administrator lemonfiber minted does not sign in to Uptime Kuma"
     );
     let (waiting, _) = serving(script(vec![(WAITING.0, WAITING.1.to_owned())])).await;
     assert!(matches!(
@@ -663,7 +663,7 @@ async fn what_cannot_be_watched_or_is_not_lemonfiber_s_is_refused_before_uptime_
         Err(Failure::Disallowed { .. })
     ));
     for refused in [kuma.check_in("mine").await, kuma.retire("mine").await] {
-        assert_eq!(detail(refused), "mine is not a tag of lemonfiber's");
+        assert_eq!(detail(refused), "the tag is not one of lemonfiber's");
     }
     assert!(heard(&packets).is_empty());
 }
@@ -694,12 +694,15 @@ async fn a_check_in_uptime_kuma_does_not_take_or_no_heartbeat_holds_is_refused()
         detail(
             kuma(
                 &base,
-                Fake::always(Answer::reply(404, r#"{"ok":false,"msg":"Monitor not found or not active."}"#))
+                Fake::always(Answer::reply(
+                    404,
+                    r#"{"ok":false,"msg":"Monitor not found or not active."}"#
+                ))
             )
             .check_in(TAG)
             .await
         ),
-        "Uptime Kuma did not take the check-in of lemonfiber:job:guard: Monitor not found or not active."
+        "Uptime Kuma did not take the check-in: Monitor not found or not active."
     );
     assert_eq!(
         detail(
@@ -707,7 +710,7 @@ async fn a_check_in_uptime_kuma_does_not_take_or_no_heartbeat_holds_is_refused()
                 .check_in(TAG)
                 .await
         ),
-        "Uptime Kuma did not take the check-in of lemonfiber:job:guard: it answered 502"
+        "Uptime Kuma did not take the check-in: no reason given"
     );
     assert!(matches!(
         kuma(&base, Fake::silent()).check_in(TAG).await,
@@ -725,7 +728,7 @@ async fn a_check_in_uptime_kuma_does_not_take_or_no_heartbeat_holds_is_refused()
     let pushed = Fake::silent();
     assert_eq!(
         detail(kuma(&empty, pushed.clone()).check_in(TAG).await),
-        "no heartbeat holds lemonfiber:job:guard"
+        "no heartbeat holds the tag"
     );
     assert!(pushed.requests().is_empty());
 }
@@ -758,6 +761,6 @@ async fn retiring_removes_every_monitor_holding_the_tag_and_nothing_where_none_d
     .await;
     assert_eq!(
         detail(kuma(&refusing, Fake::silent()).retire(TAG).await),
-        "Uptime Kuma refused deleteMonitor: gone"
+        format!("Uptime Kuma refused deleteMonitor: {UNREPEATED}")
     );
 }

@@ -21,6 +21,8 @@ pub(crate) struct Script {
     /// acknowledgement among them; an event named more than once is answered by each in
     /// turn, the last repeating, and one it does not name goes unanswered.
     pub(crate) answers: Vec<(&'static str, String)>,
+    /// A `login` holding this is refused as a wrong account, whatever `answers` says.
+    pub(crate) refusing: Option<&'static str>,
 }
 
 impl Default for Script {
@@ -35,6 +37,7 @@ impl Default for Script {
                 r#"42["loginRequired"]"#.to_owned(),
             ],
             answers: Vec::new(),
+            refusing: None,
         }
     }
 }
@@ -84,6 +87,13 @@ pub(crate) async fn serving(script: Script) -> (String, Arc<Mutex<Vec<String>>>)
                         .and_then(|packet| serde_json::from_str(packet).ok())
                         .unwrap_or_default();
                     let event = asked.first().and_then(Value::as_str).unwrap_or_default();
+                    if event == "login" && script.refusing.is_some_and(|word| text.contains(word)) {
+                        let refusal = r#"[{"ok":false,"msg":"authIncorrectCreds"}]"#;
+                        let _ = socket
+                            .send(Message::text(format!("43{digits}{refusal}")))
+                            .await;
+                        continue;
+                    }
                     let found: Vec<usize> = answers
                         .iter()
                         .enumerate()

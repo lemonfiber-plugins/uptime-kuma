@@ -5,6 +5,6 @@
   "response": {
     "status": 500,
     "headers": {"content-type": "application/problem+json"},
-    "json": {"detail": "Uptime Kuma is claimed with the administrator lemonfiber minted, which no outside service names", "type": "unsupported"}
+    "json": {"detail": "Uptime Kuma is claimed with the administrator lemonfiber minted, which no outside service names", "own_words": true, "type": "unsupported"}
   }
 }

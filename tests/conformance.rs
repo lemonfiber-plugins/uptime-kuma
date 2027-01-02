@@ -79,7 +79,7 @@ fn the_adapter_says_it_speaks_each_contract_exactly_as_the_manifest_names_it() {
         lemonfiber_plugin::conformance::unsaid(
             &root(),
             "uptime-kuma-adapter",
-            &uptime_kuma_adapter::adapter::about().speaks
+            &uptime_kuma_adapter::adapter::about()
         ),
         Vec::<String>::new()
     );

@@ -145,8 +145,8 @@ async fn one_refused_is_answered_with_why_and_keeps_uptime_kuma_from_no_other() 
             ),
             refused(GUARD, "Uptime Kuma refused editMonitor: SQLITE_BUSY"),
             gone(SONARR),
-            refused("router", "router is not a tag of lemonfiber's"),
-            refused("sonarr", "sonarr is not a tag of lemonfiber's"),
+            refused("router", "the tag is not one of lemonfiber's"),
+            refused("sonarr", "the tag is not one of lemonfiber's"),
         ]
     );
 }
@@ -185,7 +185,7 @@ async fn a_tag_named_twice_is_disallowed_and_uptime_kuma_not_asked() {
         assert!(matches!(
             kuma.provision_all(&provisions, &retire).await,
             Err(Failure::Disallowed { detail, .. })
-                if detail == "lemonfiber:job:guard is named twice"
+                if detail == "one tag is named twice"
         ));
     }
     assert!(packets.lock().is_ok_and(|heard| heard.is_empty()));
