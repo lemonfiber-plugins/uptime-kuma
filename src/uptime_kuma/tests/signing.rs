@@ -109,14 +109,15 @@ async fn questions_asked_at_once_share_one_sign_in() {
     assert_eq!(sign_ins(&packets), 1);
 }
 
-const WRONG: &str = "a-wrong-one";
+/// The last letter of the password Uptime Kuma refuses, and letters no other one holds.
+const WRONG: (char, &str) = ('x', "uvwx");
 
 /// An account that is written over, as the core writes over the one it handed out.
 struct HandedOver(Mutex<Account>);
 
 impl HandedOver {
-    fn over(&self, password: &str) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = holding(password);
+    fn over(&self, last: char) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = holding(last);
     }
 }
 
@@ -130,21 +131,22 @@ impl AccountHolding for HandedOver {
     }
 }
 
-fn holding(password: &str) -> Account {
+/// The administrator with a password of the letters up to `last`.
+fn holding(last: char) -> Account {
     Account {
         username: USERNAME.to_owned(),
-        password: password.to_owned(),
+        password: ('a'..=last).collect(),
     }
 }
 
 #[tokio::test]
 async fn a_token_answers_for_no_account_but_the_one_it_was_answered_to() {
     let (base, packets) = serving(Script {
-        refusing: Some(WRONG),
+        refusing: Some(WRONG.1),
         ..script(&[SET_UP, OURS, BY_TOKEN])
     })
     .await;
-    let held = Arc::new(HandedOver(Mutex::new(holding("one"))));
+    let held = Arc::new(HandedOver(Mutex::new(holding('h'))));
     let kuma = UptimeKuma::new(
         Fake::silent(),
         base,
@@ -155,9 +157,9 @@ async fn a_token_answers_for_no_account_but_the_one_it_was_answered_to() {
     for _ in 0..2 {
         assert_eq!(kuma.owner().await.ok(), Some(Owner::Ours));
     }
-    for (password, owner) in [(WRONG, Owner::Theirs), ("another", Owner::Ours)] {
-        held.over(password);
-        assert_eq!(kuma.owner().await.ok(), Some(owner), "{password}");
+    for (last, owner) in [(WRONG.0, Owner::Theirs), ('p', Owner::Ours)] {
+        held.over(last);
+        assert_eq!(kuma.owner().await.ok(), Some(owner), "{last}");
     }
     assert_eq!(sign_ins(&packets), 3);
 }
