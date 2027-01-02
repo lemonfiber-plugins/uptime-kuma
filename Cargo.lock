@@ -806,6 +806,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
+name = "lemonfiber-adapter-build"
+version = "0.19.2"
+source = "git+https://github.com/lemonfiber/lemonfiber?rev=addea45b2f3cd778db4371c22b031a4b53de24e4#addea45b2f3cd778db4371c22b031a4b53de24e4"
+dependencies = [
+ "toml",
+]
+
+[[package]]
 name = "lemonfiber-adapter-kit"
 version = "0.19.2"
 source = "git+https://github.com/lemonfiber/lemonfiber?rev=addea45b2f3cd778db4371c22b031a4b53de24e4#addea45b2f3cd778db4371c22b031a4b53de24e4"
@@ -2020,6 +2028,7 @@ dependencies = [
  "async-trait",
  "axum",
  "futures-util",
+ "lemonfiber-adapter-build",
  "lemonfiber-adapter-kit",
  "lemonfiber-contract",
  "lemonfiber-fixtures",
