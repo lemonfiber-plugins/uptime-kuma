@@ -33,6 +33,9 @@ const PING_BYTES: u32 = 56;
 /// form sets it.
 const TIMEOUT_FIFTHS: u64 = 4;
 
+/// Why nothing is done under a tag of somebody else's.
+pub(super) const NOT_OURS: &str = "the tag is not one of lemonfiber's";
+
 /// Why a provision for a container cannot be made a monitor.
 const NO_DOCKER: &str = "Uptime Kuma here is given no Docker host, so it cannot watch a container";
 
@@ -45,9 +48,9 @@ const NO_WORD: &str = "a keyword monitor names a word to look for, and a provisi
 ///
 /// Why, where its tag is not one of lemonfiber's, it asks for a container or a word, or a
 /// port check's target names no port.
-pub fn shaped(provision: &Provision) -> Result<Map<String, Value>, String> {
+pub fn shaped(provision: &Provision) -> Result<Map<String, Value>, &'static str> {
     if Covers::read(&provision.tag).is_none() {
-        return Err(format!("{} is not a tag of lemonfiber's", provision.tag));
+        return Err(NOT_OURS);
     }
     let every = provision.every_s;
     let checked = || {
@@ -59,8 +62,8 @@ pub fn shaped(provision: &Provision) -> Result<Map<String, Value>, String> {
         })
     };
     let (kind, fields) = match provision.kind {
-        MonitorKind::Docker => return Err(NO_DOCKER.to_owned()),
-        MonitorKind::Keyword => return Err(NO_WORD.to_owned()),
+        MonitorKind::Docker => return Err(NO_DOCKER),
+        MonitorKind::Keyword => return Err(NO_WORD),
         MonitorKind::Http => (
             "http",
             json!({
@@ -69,8 +72,8 @@ pub fn shaped(provision: &Provision) -> Result<Map<String, Value>, String> {
             }),
         ),
         MonitorKind::Port => {
-            let (hostname, port) = hosted(&provision.target)
-                .ok_or_else(|| format!("{} names no host and port", provision.target))?;
+            let (hostname, port) =
+                hosted(&provision.target).ok_or("the target names no host and port")?;
             ("port", json!({ "hostname": hostname, "port": port }))
         }
         MonitorKind::Ping => (

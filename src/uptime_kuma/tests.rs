@@ -9,6 +9,8 @@ use lemonfiber_ports::service::{Claim, Failure, Owner, Ownership as _};
 use super::UptimeKuma;
 use crate::socket::tests::{serving, Script};
 
+mod signing;
+
 const USERNAME: &str = "0123456789abcdef0123456789abcdef";
 
 const PASSWORD: &str = "Ab1-cdefghijklmnopqrstuvwxyz0123";
@@ -299,24 +301,6 @@ async fn a_set_up_uptime_kuma_is_not_signed_in_to_without_the_minted_administrat
     ));
 }
 
-#[tokio::test]
-async fn the_account_it_is_claimed_through_is_unsupported_since_lemonfiber_minted_it() {
-    assert!(matches!(
-        kuma("http://127.0.0.1:9").claimed_by().await,
-        Err(Failure::Unsupported { detail, .. })
-            if detail == "Uptime Kuma is claimed with the administrator lemonfiber minted, which no outside service names"
-    ));
-}
-
-#[tokio::test]
-async fn opting_its_account_out_is_unsupported_since_lemonfiber_minted_it() {
-    assert!(matches!(
-        kuma("http://127.0.0.1:9").opt_out().await,
-        Err(Failure::Unsupported { detail, .. })
-            if detail == "Uptime Kuma is claimed with the administrator lemonfiber minted, which no outside service names"
-    ));
-}
-
 /// Each account as the core hands it over: written into a directory's `upstream.json` and
 /// read back from there. A name with a space and quotes, and an email address, each with a
 /// password holding a space, quotes and letters outside ASCII.
@@ -377,7 +361,7 @@ async fn no_refusal_repeats_the_account_uptime_kuma_said_back() {
         format!("{:?}", kuma(&signing).owner().await),
         format!("{:?}", kuma(&claiming).claim().await),
     ] {
-        assert!(said.contains("not repeated here"), "{said}");
+        assert!(said.contains("why is left out"), "{said}");
         assert!(!said.contains(USERNAME) && !said.contains(PASSWORD));
     }
 }

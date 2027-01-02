@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/4a0c687b11378474874b04f83ab9ecc6514a541b/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/addea45b2f3cd778db4371c22b031a4b53de24e4/contract/plugin-manifest.schema.json
 # Uptime Kuma, as a lemonfiber plugin.
 #
 # Contract: https://github.com/lemonfiber/spec/blob/main/20-architecture/contracts/plugin-manifest.md
@@ -98,10 +98,26 @@ reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's owner.claim and status.watch contracts in front of Uptime Kuma, beside it: it sets Uptime Kuma up and signs in as the administrator lemonfiber minted for it, reads its monitors, makes, updates and removes the ones lemonfiber provisions, and checks a job in at its heartbeat."
 config_path = "/config"
 listens     = 8080
-speaks      = ["owner.claim@1", "status.watch@1.2"]
+speaks      = ["owner.claim@1.2", "status.watch@1.2"]
 provides    = ["status.watch"]
 fronts      = "uptime-kuma"
 upstream    = { username = { secret = "admin-username" }, password = { secret = "admin-password" } }
+
+[service.offers."owner.claim@1"]
+operations = [
+  "claim",
+  "owner",
+]
+
+[service.offers."status.watch@1"]
+operations = [
+  "check_in",
+  "monitors",
+  "provision",
+  "provision_all",
+  "reachable",
+  "retire",
+]
 
 [[secret]]
 id     = "admin-username"
